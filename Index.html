@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Alias – משחק מהיר</title>
+  <meta name="theme-color" content="#111827">
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto; margin:0; background:#0b1220; color:#e5e7eb}
+    .wrap{max-width:720px;margin:0 auto;padding:16px}
+    .card{background:#111827;border:1px solid #1f2937;border-radius:16px;padding:16px;box-shadow:0 6px 24px rgba(0,0,0,.2)}
+    input,button,select{width:100%;padding:12px;border-radius:12px;border:1px solid #374151;background:#0f172a;color:#e5e7eb}
+    button{cursor:pointer}
+    .row{display:grid;gap:12px}
+    .row2{grid-template-columns:1fr 1fr}
+    .muted{color:#9ca3af;font-size:12px}
+    .timer{font-variant-numeric:tabular-nums;font-size:28px;font-weight:700}
+    .word{font-size:32px;font-weight:800;letter-spacing:.5px;margin:12px 0}
+    .teams{display:grid;gap:8px}
+    .team{display:flex;justify-content:space-between;background:#0f172a;border:1px solid #1f2937;padding:10px;border-radius:10px}
+    .flex{display:flex;gap:12px;align-items:center}
+    .center{text-align:center}
+    .danger{background:#7f1d1d;border-color:#ef4444}
+    .ok{background:#064e3b;border-color:#10b981}
+    .ghost{background:transparent;border-color:#374151}
+    .pill{padding:6px 10px;border-radius:999px;border:1px solid #374151}
+    .small{font-size:14px}
+    .spacer{height:8px}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card" id="app">
+    <h1 style="margin-top:0">Alias – משחק בזק</h1>
+
+    <div id="stage-home">
+      <div class="row">
+        <input id="playerName" placeholder="השם שלך" />
+        <div class="row row2">
+          <button id="btnCreate">צור חדר חדש</button>
+          <button id="btnJoin">הצטרפות לחדר קיים</button>
+        </div>
+        <div id="joinBlock" style="display:none" class="row">
+          <input id="joinCode" placeholder="קוד חדר (4 ספרות)" inputmode="numeric" />
+          <button id="btnDoJoin">הצטרפות</button>
+        </div>
+        <p class="muted">טיפ: כדי להציג לכולם בטלוויזיה – פתחו את אותו קישור במחשב ושימו על מסך מלא.</p>
+      </div>
+    </div>
+
+    <div id="stage-lobby" style="display:none">
+      <div class="row">
+        <div class="flex">
+          <div class="pill">קוד חדר: <b id="roomCode"></b></div>
+          <button class="ghost small" id="copyLink">העתקת קישור</button>
+        </div>
+        <div class="teams" id="playersList"></div>
+        <div class="row row2">
+          <select id="roundSeconds">
+            <option value="60">60 שניות</option>
+            <option value="75">75 שניות</option>
+            <option value="90">90 שניות</option>
+          </select>
+          <select id="packSelect">
+            <option value="basic">חבילת בסיס (עברית)</option>
+            <option value="kids">ילדים</option>
+            <option value="tech">טכנולוגיה</option>
+          </select>
+        </div>
+        <button id="startGame">התחל משחק</button>
+      </div>
+    </div>
+
+    <div id="stage-board" style="display:none">
+      <div class="row">
+        <div class="flex">
+          <div class="pill">חדר: <b id="roomCode2"></b></div>
+          <div class="pill">סיבוב: <b id="roundNum"></b></div>
+          <div class="pill">נקודות: <b id="scoreTotal"></b></div>
+        </div>
+        <div class="teams" id="scoreBoard"></div>
+        <div class="row row2">
+          <button id="startTurn">התחל תור</button>
+          <button class="ghost" id="endGame">סיים משחק</button>
+        </div>
+        <p class="muted">רק ה"מסביר" ילחץ נכון/דלג; לאחרים מוצג שעון וניקוד.</p>
+      </div>
+    </div>
+
+    <div id="stage-turn" style="display:none">
+      <div class="center">
+        <div class="timer" id="timer">01:00</div>
+        <div class="word" id="currentWord">–</div>
+        <div class="flex" style="justify-content:center">
+          <button id="btnCorrect" class="ok">נכון ✅</button>
+          <button id="btnSkip" class="danger">דלג ⏭️</button>
+        </div>
+        <div class="spacer"></div>
+        <div class="muted" id="turnStats">נכונות: 0 • דילוגים: 0</div>
+        <div class="spacer"></div>
+        <button id="btnEndTurn" class="ghost">סיום תור</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Firebase (מודולים דפדפן) -->
+<script type="module">
+  // === הגדרות Firebase – החלף/י לערכים מהקונסולה שלך ===
+  const firebaseConfig = {
+    apiKey: "PASTE_YOURS",
+    authDomain: "PASTE_YOURS.firebaseapp.com",
+    projectId: "PASTE_YOURS",
+    storageBucket: "PASTE_YOURS.appspot.com",
+    messagingSenderId: "PASTE_YOURS",
+    appId: "PASTE_YOURS"
+  };
+
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+  import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
+  import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+
+  // UI refs
+  const el = (id)=>document.getElementById(id);
+  const stages = {
+    home: el("stage-home"),
+    lobby: el("stage-lobby"),
+    board: el("stage-board"),
+    turn: el("stage-turn")
+  };
+  const show = (name)=>{ Object.values(stages).forEach(s=>s.style.display="none"); stages[name].style.display="block"; };
+
+  let uid=null, roomId=null, isHost=false, unsubRoom=null, roundTimer=null, deck=[], deckIdx=0;
+  let state = { status:"lobby", roundSeconds:60, round:1, score:0, current:{ endsAt:0, correct:0, skipped:0 } };
+
+  await signInAnonymously(auth);
+
+  // מילים (מינימום להדגמה) – אפשר להחליף לקבצי JSON חיצוניים
+  const WORDS = {
+    basic: ["טלסקופ","רמזור","עניבה","מקרר","שלט","גשם","רכבת","אצטדיון","פנס","עוגה","שולחן","חלון","תיק","צלחת","כיסא","אריה","חדקרן","שיניים","סולם","גלידה"],
+    kids: ["כדור","חתול","כלב","אוטו","ספר","כובע","משקפיים","אופניים","דגל","עיפרון","צבע","בלון","דלעת","דג","שמש","ענן","פרח","תפוח","בננה","עוגייה"],
+    tech: ["אלגוריתם","שרת","בינה מלאכותית","ענן","באג","פיירוול","סיסמה","כבל רשת","גיט","מסד נתונים","API","חיישן","רחפן","סמארטפון","רובוט","לייזר","דאטה","מודם","בלוטות׳","מיקרו־בקר"]
+  };
+
+  // יצירת קוד חדר
+  const genCode = ()=> String(Math.floor(1000 + Math.random()*9000));
+
+  // DOM events
+  el("btnCreate").onclick = async ()=>{
+    const name = el("playerName").value.trim() || "שחקן";
+    roomId = crypto.randomUUID();
+    isHost = true;
+    const code = genCode();
+    await setDoc(doc(db,"rooms",roomId), {
+      code, host: auth.currentUser.uid, createdAt: serverTimestamp(),
+      status:"lobby", round:1, roundSeconds:60,
+      players: [{uid:auth.currentUser.uid, name, joinedAt: Date.now()}],
+      teams: [{name:"קבוצה A", score:0},{name:"קבוצה B", score:0}],
+      current: null,
+      pack: "basic"
+    });
+    listenRoom(roomId);
+    show("lobby");
+  };
+
+  el("btnJoin").onclick = ()=> el("joinBlock").style.display="block";
+  el("btnDoJoin").onclick = async ()=>{
+    const code = el("joinCode").value.trim();
+    const name = el("playerName").value.trim() || "שחקן";
+    // חיפוש חדר לפי קוד (פשטני: שמים קוד גם ב־id URL)
+    // לפשטות: נניח שמקבלים לינק שכולל roomId. אם אין – בקצה אמיתי נעשה שאילתה.
+    const urlRoom = new URLSearchParams(location.search).get("room");
+    if(!urlRoom){ alert("כדי להצטרף – פתחו מהקישור שקיבלתם או הפעילו שאילתה חכמה. (לדמו: צרו חדר ושלחו קישור)"); return; }
+    roomId = urlRoom;
+    const rRef = doc(db,"rooms",roomId);
+    const r = await getDoc(rRef);
+    if(!r.exists() || r.data().code!==code){ alert("קוד לא תקף"); return; }
+    await updateDoc(rRef, { players: arrayUnion({uid:auth.currentUser.uid, name, joinedAt: Date.now()}) });
+    isHost = false;
+    listenRoom(roomId);
+    show("lobby");
+  };
+
+  el("copyLink").onclick = async ()=>{
+    const url = `${location.origin}${location.pathname}?room=${roomId}`;
+    await navigator.clipboard.writeText(url);
+    alert("קישור הועתק. שלחו לחברים + קוד החדר");
+  };
+
+  el("startGame").onclick = async ()=>{
+    const sec = Number(el("roundSeconds").value);
+    const pack = el("packSelect").value;
+    deck = shuffle([...WORDS[pack]]);
+    deckIdx = 0;
+    await updateDoc(doc(db,"rooms",roomId), { status:"playing", roundSeconds:sec, pack });
+    show("board");
+  };
+
+  el("startTurn").onclick = async ()=>{
+    const rRef = doc(db,"rooms",roomId);
+    const endsAt = Date.now() + state.roundSeconds*1000;
+    await updateDoc(rRef, {
+      current: { endsAt, correct:0, skipped:0, word: deck[deckIdx] || "נגמרו מילים" }
+    });
+  };
+
+  el("endGame").onclick = async ()=>{
+    await updateDoc(doc(db,"rooms",roomId), { status:"ended" });
+    location.reload();
+  };
+
+  el("btnCorrect").onclick = async ()=>{
+    state.current.correct++;
+    deckIdx++;
+    await updateDoc(doc(db,"rooms",roomId), { current: { ...state.current, correct: state.current.correct, word: deck[deckIdx] || "נגמרו מילים" }});
+    updateTurnUI();
+  };
+  el("btnSkip").onclick = async ()=>{
+    state.current.skipped++;
+    deckIdx++;
+    await updateDoc(doc(db,"rooms",roomId), { current: { ...state.current, skipped: state.current.skipped, word: deck[deckIdx] || "נגמרו מילים" }});
+    updateTurnUI();
+  };
+  el("btnEndTurn").onclick = async ()=>{
+    await endTurnAndScore();
+  };
+
+  async function endTurnAndScore(){
+    // ניקוד פשוט: נכונות מינוס דילוגים*0 (אין קנס ברירת מחדל)
+    const rRef = doc(db,"rooms",roomId);
+    const snap = await getDoc(rRef);
+    if(!snap.exists()) return;
+    const data = snap.data();
+    const delta = data.current?.correct || 0;
+    const teams = [...data.teams];
+    // לסבב קצר: מצטברים לקבוצה A בלבד (פשטני). למציאות: החזק תור/קבוצה.
+    teams[0].score += delta;
+    await updateDoc(rRef, { teams, current: null, round: (data.round||1)+1 });
+  }
+
+  function listenRoom(id){
+    if (unsubRoom) unsubRoom();
+    unsubRoom = onSnapshot(doc(db,"rooms",id),(snap)=>{
+      const d = snap.data(); if(!d) return;
+      state.status = d.status; state.roundSeconds = d.roundSeconds; state.round = d.round;
+      el("roomCode").textContent = d.code;
+      el("roomCode2").textContent = d.code;
+      el("roundNum").textContent = d.round || 1;
+
+      // שחקנים
+      el("playersList").innerHTML = (d.players||[]).map(p=>`<div class="team"><div>${p.name}</div><div class="muted small">${p.uid===d.host?"מארח":""}</div></div>`).join("");
+
+      // ניקוד
+      const total = (d.teams||[]).reduce((s,t)=>s+t.score,0);
+      el("scoreTotal").textContent = total;
+      el("scoreBoard").innerHTML = (d.teams||[]).map(t=>`<div class="team"><div>${t.name}</div><b>${t.score}</b></div>`).join("");
+
+      // מצב
+      if(d.status==="lobby") show("lobby");
+      if(d.status==="playing" && !d.current) show("board");
+
+      // תור פעיל
+      if(d.current){
+        state.current = d.current;
+        el("currentWord").textContent = d.current.word || "–";
+        updateTurnUI();
+        show("turn");
+        startTimer(d.current.endsAt);
+      } else {
+        stopTimer();
+      }
+    });
+  }
+
+  function updateTurnUI(){
+    el("turnStats").textContent = `נכונות: ${state.current?.correct||0} • דילוגים: ${state.current?.skipped||0}`;
+  }
+
+  function startTimer(endsAt){
+    stopTimer();
+    tick(); // עדכון ראשוני
+    roundTimer = setInterval(tick, 200);
+    function tick(){
+      const remain = Math.max(0, endsAt - Date.now());
+      const s = Math.ceil(remain/1000);
+      const m = String(Math.floor(s/60)).padStart(2,"0");
+      const ss = String(s%60).padStart(2,"0");
+      el("timer").textContent = `${m}:${ss}`;
+      if(remain<=0){
+        stopTimer();
+        endTurnAndScore();
+        show("board");
+      }
+    }
+  }
+  function stopTimer(){ if(roundTimer){ clearInterval(roundTimer); roundTimer=null; } }
+
+  function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]];} return a; }
+
+  // אוטומציה קטנה: אם יש room בפרמטרים, נציג מסך הצטרפות
+  const presetRoom = new URLSearchParams(location.search).get("room");
+  if(presetRoom){ el("joinBlock").style.display="block"; }
+</script>
+</body>
+</html>
